@@ -23,6 +23,8 @@ npm install cordova-plugin-restful
 * Android 
 
 # How to use
+Every call ends in exactly one call to the success or the error callback, also when there is no network,
+the host can't be reached or the request times out (status code `0` in the error message).
 ## Get
 ### Basic authenticaton (User & Password)
 ```javascript
@@ -66,6 +68,7 @@ cordova.plugins.RESTful.post(user, pass, url, body, timeout, (resp) => {
     });
 ```
 `body` is a string and is sent exactly as given (e.g. `JSON.stringify(obj)`).
+`timeout` is in milliseconds; `0` or `null` uses the default of 30 seconds (the other methods always use 30 seconds).
 No `Content-Type` is sent unless you give one (see below); for JSON, pass `'application/json'`.
 
 ### With Content-Type, Authorization and headers (optional)

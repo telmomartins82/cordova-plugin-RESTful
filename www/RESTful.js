@@ -30,6 +30,7 @@ exports.getSimple = function(arg0, success, error) {
 };
 
 // body: text, sent as is
+// timeout: in milliseconds; 0 or null uses the default (30 seconds)
 // contentType (optional): Content-Type of the body. Left out, null or empty:
 //   no Content-Type header (unless one is given in headers)
 // authorization (optional): value of the Authorization header, e.g. "Bearer xyz".

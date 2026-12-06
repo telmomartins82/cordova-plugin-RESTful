@@ -2,93 +2,87 @@ package cordova.plugin.restful;
 
 import org.apache.cordova.CordovaPlugin;
 import org.apache.cordova.CallbackContext;
+import org.apache.cordova.PluginResult;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import java.io.IOException;
-
-import android.content.Context;
-import android.util.Log;
 
 import com.loopj.android.http.AsyncHttpClient;
 import com.loopj.android.http.AsyncHttpResponseHandler;
 import com.loopj.android.http.JsonHttpResponseHandler;
-import com.loopj.android.http.RequestParams;
 
 import cz.msebera.android.httpclient.Header;
-import cz.msebera.android.httpclient.conn.ConnectTimeoutException;
 import cz.msebera.android.httpclient.entity.ByteArrayEntity;
 import cz.msebera.android.httpclient.message.BasicHeader;
 import cz.msebera.android.httpclient.protocol.HTTP;
 
-import java.io.UnsupportedEncodingException;
-
-import java.io.IOException;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.NoRouteToHostException;
-import java.net.Socket;
 import java.net.URL;
-import java.net.UnknownHostException;
-
-import java.io.PrintWriter;
-import java.io.StringWriter;
+import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 
 /**
- * This class echoes a string called from JavaScript.
+ * RESTful requests for Cordova.
+ *
+ * Every request ends in exactly one call to success or error: network failures
+ * (no network, host not reachable, timeout), empty responses and unexpected
+ * response formats all go to error/success instead of crashing the app.
  */
 public class RESTful extends CordovaPlugin {
 
-    AsyncHttpClient client = new AsyncHttpClient();
+    /** Timeout used when none is given, in milliseconds. */
+    private static final int DEFAULT_TIMEOUT = 30000;
+
+    private static final String AUTHORIZATION = "Authorization";
+    private static final Charset UTF8 = Charset.forName("UTF-8");
 
     @Override
     public boolean execute(String action, JSONArray args, CallbackContext callbackContext) throws JSONException {
         if (action.equals("get")) {
-            String user = args.getString(0);
-            String pass = args.getString(1);
-            String url = args.getString(2);
+            String user = optString(args, 0);
+            String pass = optString(args, 1);
+            String url = optString(args, 2);
             String authorization = optString(args, 3);
             JSONObject headers = args.optJSONObject(4);
             this.get(user, pass, url, authorization, headers, callbackContext);
             return true;
         } else if (action.equals("getSimple")) {
-            String url = args.getString(0);
+            String url = optString(args, 0);
             this.get(url, callbackContext);
             return true;
         } else if (action.equals("post")) {
-            String user = args.getString(0);
-            String pass = args.getString(1);
-            String url  = args.getString(2);
+            String user = optString(args, 0);
+            String pass = optString(args, 1);
+            String url  = optString(args, 2);
             String body = args.isNull(3) ? "" : args.getString(3);
-            int timeout = args.getInt(4);
+            int timeout = args.optInt(4, 0);
             String contentType = optString(args, 5); // null when not passed or empty
             String authorization = optString(args, 6);
             JSONObject headers = args.optJSONObject(7);
             this.post(user, pass, url, body, timeout, contentType, authorization, headers, callbackContext);
             return true;
-        }else if (action.equals("checkAdmin")) {
-            String user = args.getString(0);
-            String pass = args.getString(1);
-            String url  = args.getString(2);
+        } else if (action.equals("checkAdmin")) {
+            String user = optString(args, 0);
+            String pass = optString(args, 1);
+            String url  = optString(args, 2);
             this.checkAdmin(user, pass, url, callbackContext);
             return true;
-        }else if (action.equals("isReachable")) {
-            String url = args.getString(0);
-
+        } else if (action.equals("isReachable")) {
+            String url = optString(args, 0);
             this.isReachable(url, callbackContext);
             return true;
-        }else if (action.equals("checkService")) {
-            String url = args.getString(0);
-
+        } else if (action.equals("checkService")) {
+            String url = optString(args, 0);
             this.get(url, callbackContext);
             return true;
         }
         return false;
     }
 
-    private static final String AUTHORIZATION = "Authorization";
+    // ------------------------------------------------------------------ helpers
 
     /** Returns the string at index, or null when it is missing, null or empty. */
     private static String optString(JSONArray args, int index) {
@@ -100,15 +94,30 @@ public class RESTful extends CordovaPlugin {
     }
 
     /**
+     * A new client for each request, so that the timeout and the credentials of
+     * one request never leak into another one.
+     * Basic auth with user/pass, unless an explicit Authorization is given
+     * (it is then sent as a header, see buildHeaders) or user/pass are empty.
+     */
+    private static AsyncHttpClient newClient(int timeout, String user, String pass, String authorization) {
+        AsyncHttpClient client = new AsyncHttpClient();
+        client.setTimeout(timeout > 0 ? timeout : DEFAULT_TIMEOUT);
+        if (authorization == null && (user != null || pass != null)) {
+            client.setBasicAuth(user != null ? user : "", pass != null ? pass : "");
+        }
+        return client;
+    }
+
+    /**
      * Builds the request headers from a JS object { "Header-Name": "value", ... }.
      * If authorization is given, it is sent as the Authorization header (it wins over
      * one in the headers object). If skipContentType is true, Content-Type is left
      * out (on POST it is passed separately, with the body).
      */
-    private Header[] buildHeaders(JSONObject headers, String authorization, boolean skipContentType) {
-        java.util.List<Header> list = new java.util.ArrayList<Header>();
+    private static Header[] buildHeaders(JSONObject headers, String authorization, boolean skipContentType) {
+        List<Header> list = new ArrayList<Header>();
         if (headers != null) {
-            java.util.Iterator<String> keys = headers.keys();
+            Iterator<String> keys = headers.keys();
             while (keys.hasNext()) {
                 String name = keys.next();
                 if (skipContentType && HTTP.CONTENT_TYPE.equalsIgnoreCase(name)) {
@@ -126,23 +135,10 @@ public class RESTful extends CordovaPlugin {
         return list.isEmpty() ? null : list.toArray(new Header[list.size()]);
     }
 
-    /**
-     * Basic auth with user/pass, unless an explicit Authorization is given:
-     * then the stored credentials are cleared so they don't compete with it
-     * (the client is shared between calls).
-     */
-    private void applyAuth(String user, String pass, String authorization) {
-        if (authorization != null) {
-            client.clearCredentialsProvider();
-        } else {
-            client.setBasicAuth(user, pass);
-        }
-    }
-
     /** Returns the Content-Type given in the headers, or the default value. */
-    private String contentTypeFrom(JSONObject headers, String defaultValue) {
+    private static String contentTypeFrom(JSONObject headers, String defaultValue) {
         if (headers != null) {
-            java.util.Iterator<String> keys = headers.keys();
+            Iterator<String> keys = headers.keys();
             while (keys.hasNext()) {
                 String name = keys.next();
                 if (HTTP.CONTENT_TYPE.equalsIgnoreCase(name)) {
@@ -154,104 +150,154 @@ public class RESTful extends CordovaPlugin {
         return defaultValue;
     }
 
-    private void get(String user, String pass, String url, String authorization, JSONObject headers, final CallbackContext callbackContext) {
-        if (user != null && user.length() > 0 || pass != null && pass.length() > 0 || url != null && url.length() > 0) {
+    private static String bytesToString(byte[] bytes) {
+        return bytes == null ? "" : new String(bytes, UTF8);
+    }
 
-            applyAuth(user, pass, authorization);
-            client.get(this.cordova.getActivity().getApplicationContext(), url, buildHeaders(headers, authorization, false), null, new JsonHttpResponseHandler() {
+    /** Error message used when there is no response body to return. */
+    private static String errorMessage(String method, int statusCode, String url, Throwable throwable) {
+        return "onFailure, " + method + " " +
+                "Status Code: " + statusCode + ", " +
+                "URL: " + url + ", " +
+                "Error message: " + (throwable != null ? throwable.getMessage() : "unknown") +
+                " ";
+    }
 
-                @Override
-                public void onStart() {
-                    // called before request is started
+    /**
+     * Sends the error callback: the response body if there is one
+     * (JSONObject, JSONArray or non-empty String), else the fallback message.
+     */
+    private static void sendError(CallbackContext callbackContext, Object body, String fallbackMessage) {
+        try {
+            if (body instanceof JSONObject) {
+                callbackContext.error((JSONObject) body);
+            } else if (body instanceof JSONArray) {
+                callbackContext.sendPluginResult(new PluginResult(PluginResult.Status.ERROR, (JSONArray) body));
+            } else if (body instanceof String && ((String) body).length() > 0) {
+                callbackContext.error((String) body);
+            } else {
+                callbackContext.error(fallbackMessage);
+            }
+        } catch (Throwable t) {
+            callbackContext.error(fallbackMessage);
+        }
+    }
 
+    /** Last resort: an unexpected exception while handling a response. */
+    private static void sendUnexpected(CallbackContext callbackContext, String method, String url, Throwable t) {
+        callbackContext.error("onFailure, " + method + " URL: " + url + ", Unexpected error: " + t);
+    }
+
+    /**
+     * Response handler for requests whose result is returned as text
+     * (post, getSimple, checkService, checkAdmin).
+     */
+    private static AsyncHttpResponseHandler textHandler(final String method, final String url, final CallbackContext callbackContext) {
+        return new AsyncHttpResponseHandler() {
+            @Override
+            public void onSuccess(int statusCode, Header[] headers, byte[] response) {
+                try {
+                    callbackContext.success(bytesToString(response));
+                } catch (Throwable t) {
+                    sendUnexpected(callbackContext, method, url, t);
                 }
+            }
 
-                @Override
-                public void onFailure(int statusCode, Header[] headers, Throwable throwable, JSONObject errorResponse) {
-                    // called when response HTTP status is "4XX" (eg. 401, 403, 404)
-                    // String errorMsg = "GET, onFailure\n"+
-                    // "\nstatusCode: "+Integer.toString(statusCode)+
-                    // "\nJSONObject.errorResponse: "+errorResponse.toString()+
-                    // "";
-
-                    //String errorMsg = "onFailure, GET " +
-                    //    "Status Code: " + Integer.toString(statusCode) + ", " +
-                    //    "Error message: " + throwable.getMessage() +
-                    //    " ";
-
-                    callbackContext.error(errorResponse);
+            @Override
+            public void onFailure(int statusCode, Header[] headers, byte[] errorResponse, Throwable e) {
+                // statusCode 0 = no response (no network, host not reachable, timeout)
+                try {
+                    callbackContext.error(errorMessage(method, statusCode, url, e));
+                } catch (Throwable t) {
+                    sendUnexpected(callbackContext, method, url, t);
                 }
+            }
+        };
+    }
 
-                public void onFailure(int statusCode, Header[] headers, String responseString, Throwable throwable) {
+    // ----------------------------------------------------------------- requests
 
-                    //String errorMsg = "onFailure, GET " +
-                    //    "Status Code: " + Integer.toString(statusCode) + ", " +
-                    //    "Error message: " + throwable.getMessage() +
-                    //    " ";
+    private void get(String user, String pass, final String url, String authorization, JSONObject headers, final CallbackContext callbackContext) {
+        if (url == null) {
+            callbackContext.error("Get, needs 3 arguments : user: String, pass: String, url: String.");
+            return;
+        }
+        try {
+            AsyncHttpClient client = newClient(DEFAULT_TIMEOUT, user, pass, authorization);
+            // useRFC5179CompatibilityMode = false: a text (non JSON) response goes to
+            // onSuccess(String) instead of onFailure.
+            client.get(this.cordova.getActivity().getApplicationContext(), url, buildHeaders(headers, authorization, false), null, new JsonHttpResponseHandler(false) {
 
-                    callbackContext.error(responseString);
-                }
-
-                @Override
-                public void onRetry(int retryNo) {
-                    // called when request is retried
-
-                }
+                // Success: the JSON response (object or array), or the text when it is not JSON.
 
                 @Override
                 public void onSuccess(int statusCode, Header[] headers, JSONObject response) {
-                    // If the response is JSONObject instead of expected JSONArray
-
                     try {
-
-                        callbackContext.success(response);
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        callbackContext.error("catch error onSuccess (JSONObject)");
+                        if (response != null) {
+                            callbackContext.success(response);
+                        } else {
+                            callbackContext.success(""); // empty response, e.g. 204
+                        }
+                    } catch (Throwable t) {
+                        sendUnexpected(callbackContext, "GET", url, t);
                     }
-
                 }
 
                 @Override
-                public void onSuccess(int statusCode, Header[] headers, JSONArray timeline) {
-                    // Pull out the first event on the public timeline
-
+                public void onSuccess(int statusCode, Header[] headers, JSONArray response) {
                     try {
-
-                        callbackContext.success(timeline);
-                        System.out.println(timeline.toString());
-
-                    } catch (Exception e) {
-                        callbackContext.error("catch error onSuccess (JSONObject)");
-                        e.printStackTrace();
+                        if (response != null) {
+                            callbackContext.success(response);
+                        } else {
+                            callbackContext.success("");
+                        }
+                    } catch (Throwable t) {
+                        sendUnexpected(callbackContext, "GET", url, t);
                     }
                 }
 
-            });
+                @Override
+                public void onSuccess(int statusCode, Header[] headers, String responseString) {
+                    try {
+                        callbackContext.success(responseString != null ? responseString : "");
+                    } catch (Throwable t) {
+                        sendUnexpected(callbackContext, "GET", url, t);
+                    }
+                }
 
-        } else {
-           callbackContext.error("Get, needs 3 arguments : user: String, pass: String, url: String.");
+                // Failure: the response body when there is one, else an error message.
+                // With no response (no network, host not reachable, timeout) the body is null.
+
+                @Override
+                public void onFailure(int statusCode, Header[] headers, Throwable throwable, JSONObject errorResponse) {
+                    sendError(callbackContext, errorResponse, errorMessage("GET", statusCode, url, throwable));
+                }
+
+                @Override
+                public void onFailure(int statusCode, Header[] headers, Throwable throwable, JSONArray errorResponse) {
+                    sendError(callbackContext, errorResponse, errorMessage("GET", statusCode, url, throwable));
+                }
+
+                @Override
+                public void onFailure(int statusCode, Header[] headers, String responseString, Throwable throwable) {
+                    sendError(callbackContext, responseString, errorMessage("GET", statusCode, url, throwable));
+                }
+            });
+        } catch (Throwable t) {
+            sendUnexpected(callbackContext, "GET", url, t);
         }
     }// get
 
-    private void post(String user, String pass, String url, String body, int timeout, String contentType, String authorization, JSONObject headers, final CallbackContext callbackContext) {
+    private void post(String user, String pass, final String url, String body, int timeout, String contentType, String authorization, JSONObject headers, final CallbackContext callbackContext) {
+        if (url == null) {
+            callbackContext.error("Post, needs 4 arguments : user: String, pass: String, url: String, body: String.");
+            return;
+        }
+        try {
+            AsyncHttpClient client = newClient(timeout, user, pass, authorization);
 
-        if (user != null && user.length() > 0 || pass != null && pass.length() > 0 || url != null && url.length() > 0 || body != null && body.length() > 0) {
-
-            applyAuth(user, pass, authorization);
-            client.setTimeout(timeout);
-            final String urlMsg = url;
-
-            // The body comes from JS as text and is sent exactly as received
-            // (it used to be parsed as a JSONArray, which failed for any other body).
-            ByteArrayEntity entity;
-            try {
-                entity = new ByteArrayEntity((body != null ? body : "").getBytes("UTF-8"));
-            } catch (UnsupportedEncodingException e) {
-                callbackContext.error("Post, could not encode body as UTF-8: " + e.getMessage());
-                return;
-            }
+            // The body comes from JS as text and is sent exactly as received.
+            ByteArrayEntity entity = new ByteArrayEntity((body != null ? body : "").getBytes(UTF8));
 
             // Content-Type of the body: contentType input > Content-Type in headers > none.
             if (contentType == null) {
@@ -261,177 +307,64 @@ public class RESTful extends CordovaPlugin {
             if (contentType != null) {
                 entity.setContentType(new BasicHeader(HTTP.CONTENT_TYPE, contentType));
             }
-            client.post(this.cordova.getActivity().getApplicationContext(), url, buildHeaders(headers, authorization, true), entity, contentType, new AsyncHttpResponseHandler() {
-
-                @Override
-                public void onStart() {
-                    // called before request is started
-                }
-
-                @Override
-                public void onSuccess(int statusCode, Header[] headers, byte[] response) {
-                    // called when response HTTP status is "200 OK"
-                    String resp = new String(response);
-                    callbackContext.success(resp);
-                }
-
-                @Override
-                public void onFailure(int statusCode, Header[] headers, byte[] errorResponse, Throwable e) {
-                    // called when response HTTP status is "4XX" (eg. 401, 403, 404)
-                    // String errorMsg = "Post, onFailure\n"+
-                    // "\nstatusCode: "+Integer.toString(statusCode)+
-                    // "\nerrorResponse: "+new String(errorResponse)+
-                    // "";
-
-                    String errorMsg = "onFailure, POST " +
-                        "Status Code: " + Integer.toString(statusCode) + ", " +
-                        "Error message: " + e.getMessage() + ", " +
-                        "URL: " + urlMsg +
-                        " ";
-                    
-                    callbackContext.error(errorMsg);
-                }
-
-                @Override
-                public void onRetry(int retryNo) {
-                    // called when request is retried
-                }
-            });
-
-        } else {
-            callbackContext.error("Post, needs 4 arguments : user: String, pass: String, url: String, body: String.");
+            client.post(this.cordova.getActivity().getApplicationContext(), url, buildHeaders(headers, authorization, true), entity, contentType,
+                    textHandler("POST", url, callbackContext));
+        } catch (Throwable t) {
+            sendUnexpected(callbackContext, "POST", url, t);
         }
     }// post
 
-     private void checkAdmin(String user, String pass, String url, final CallbackContext callbackContext) {
-        if (user != null && user.length() > 0 || pass != null && pass.length() > 0 || url != null && url.length() > 0) {
-
-            client.setBasicAuth(user, pass);
-            //client.setConnectTimeout(2000);
-
-            client.get(url, new AsyncHttpResponseHandler() {
-
-                @Override
-                public void onStart() {
-                    // called before request is started
-                }
-
-                @Override
-                public void onSuccess(int statusCode, Header[] headers, byte[] response) {
-                    // called when response HTTP status is "200 OK"
-                    String resp = new String(response);
-                    callbackContext.success(resp);
-                }
-
-                @Override
-                public void onFailure(int statusCode, Header[] headers, byte[] errorResponse, Throwable e) {
-                    // called when response HTTP status is "4XX" (eg. 401, 403, 404)
-                    // String errorMsg = "checkAdmin, onFailure\n" +
-                    //         "\nstatusCode: " + Integer.toString(statusCode) +
-                    //         "\nJSONObject.errorResponse: " + new String(errorResponse) +
-                    //         "";
-                    String errorMsg = "onFailure checkAdmin, " +
-                            "Status Code: " + Integer.toString(statusCode) + ", " +
-                            "Error message: " + e.getMessage() +
-                            " ";
-    
-                    callbackContext.error(errorMsg);
-                }
-
-                @Override
-                public void onRetry(int retryNo) {
-                    // called when request is retried
-                }
-            });
-
-
-        } else {
+    private void checkAdmin(String user, String pass, final String url, final CallbackContext callbackContext) {
+        if (url == null) {
             callbackContext.error("CheckAdmin, needs 3 arguments : user: String, pass: String, url: String.");
+            return;
+        }
+        try {
+            AsyncHttpClient client = newClient(DEFAULT_TIMEOUT, user, pass, null);
+            client.get(url, textHandler("checkAdmin", url, callbackContext));
+        } catch (Throwable t) {
+            sendUnexpected(callbackContext, "checkAdmin", url, t);
         }
     }// checkAdmin
 
-
-    private void get(String url, final CallbackContext callbackContext) {
-        final String urlFinal = url;
-        if (url != null && url.length() > 0) {
-
-            client.get(url, new AsyncHttpResponseHandler() {
-
-                @Override
-                public void onStart() {
-                    // called before request is started
-                }
-
-                @Override
-                public void onSuccess(int statusCode, Header[] headers, byte[] response) {
-                    // called when response HTTP status is "200 OK"
-                    String resp = new String(response);
-                    callbackContext.success(resp);
-                }
-
-                @Override
-                public void onFailure(int statusCode, Header[] headers, byte[] errorResponse, Throwable e) {
-                    // called when response HTTP status is "4XX" (eg. 401, 403, 404)
-
-                    // printStackTrace to String
-                    // StringWriter sw = new StringWriter();
-                    // PrintWriter pw = new PrintWriter(sw);
-                    // e.printStackTrace(pw);
-                    // String = printStackTraceString = sw.toString();
-
-                    String errorMsg = "onFailure, " +
-                            "Status Code: " + Integer.toString(statusCode) + ", " +
-                            "URL: " + urlFinal + ", " +
-                            "Error message: " + e.getMessage() +
-                            " ";
-    
-                    callbackContext.error(errorMsg);
-                }
-
-                @Override
-                public void onRetry(int retryNo) {
-                    // called when request is retried
-                }
-            });
-
-
-        } else {
+    private void get(final String url, final CallbackContext callbackContext) {
+        if (url == null) {
             callbackContext.error("get simple, needs 1 argument : url: String.");
+            return;
+        }
+        try {
+            AsyncHttpClient client = newClient(DEFAULT_TIMEOUT, null, null, null);
+            client.get(url, textHandler("GET", url, callbackContext));
+        } catch (Throwable t) {
+            sendUnexpected(callbackContext, "GET", url, t);
         }
     }// get simple without basic authentication
 
-
-    public boolean isReachable(String targetUrl, final CallbackContext callbackContext)
-    {
-        
-        if (targetUrl != null && targetUrl.length() > 0) {
-        try
-        {
-        	HttpURLConnection httpUrlConnection = (HttpURLConnection) new URL(
-                    targetUrl).openConnection();
-            httpUrlConnection.setRequestMethod("HEAD");
-            int responseCode = httpUrlConnection.getResponseCode();
-            System.out.println("ok");
-            callbackContext.success("ok : "+targetUrl);
-            return responseCode == HttpURLConnection.HTTP_OK;
-
-        } catch (UnknownHostException noInternetConnection)
-        {
-
-        	noInternetConnection.printStackTrace();
-            callbackContext.error("Error not reachable");
-            return false;
-        }
-        catch (Exception e)
-        {	
-        	e.printStackTrace();
-            callbackContext.error("Error not reachable");
-            return false;
-        }
-        }else{
+    private void isReachable(final String targetUrl, final CallbackContext callbackContext) {
+        if (targetUrl == null) {
             callbackContext.error("target url must not be null or empty");
-            return false;
+            return;
         }
+        // Runs in the background, with a timeout, so it never blocks the app.
+        cordova.getThreadPool().execute(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) new URL(targetUrl).openConnection();
+                    connection.setConnectTimeout(DEFAULT_TIMEOUT);
+                    connection.setReadTimeout(DEFAULT_TIMEOUT);
+                    connection.setRequestMethod("HEAD");
+                    connection.getResponseCode();
+                    callbackContext.success("ok : " + targetUrl);
+                } catch (Throwable t) {
+                    callbackContext.error("Error not reachable");
+                } finally {
+                    if (connection != null) {
+                        connection.disconnect();
+                    }
+                }
+            }
+        });
     }
-
 }
