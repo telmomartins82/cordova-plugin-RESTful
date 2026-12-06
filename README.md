@@ -33,6 +33,19 @@ cordova.plugins.RESTful.get(user, pass, url, (resp) => {
         console.error(err)
     });
 ```
+### With Authorization and headers (optional)
+`get(user, pass, url, [authorization], [headers], success, error)`
+
+`authorization` is the value of the `Authorization` header (e.g. `'Bearer xyz'`); when given, it is used instead of basic auth with user/pass.
+Optional arguments can be left out from the end, or passed as `null`.
+```javascript
+var headers = { 'Accept': 'application/json', 'X-Api-Key': 'abc' };
+cordova.plugins.RESTful.get(null, null, url, 'Bearer ' + token, headers, (resp) => {
+        console.log('Success call get');
+    }, (err) => {
+        console.error(err)
+    });
+```
 ### Without basic authenticaton
 ```javascript
 cordova.plugins.RESTful.getSimple(url, (resp) => {
@@ -49,6 +62,22 @@ cordova.plugins.RESTful.post(user, pass, url, body, timeout, (resp) => {
         console.log('Success send post');
     }, (err) => {
         // Handle error
+        console.error(err)
+    });
+```
+`body` is a string and is sent exactly as given (e.g. `JSON.stringify(obj)`).
+
+### With Content-Type, Authorization and headers (optional)
+`post(user, pass, url, body, timeout, [contentType], [authorization], [headers], success, error)`
+
+* `contentType`: Content-Type of the body. If left out, the `Content-Type` in `headers` is used, else `application/json`.
+* `authorization`: value of the `Authorization` header (e.g. `'Bearer xyz'`); when given, it is used instead of basic auth with user/pass.
+* Optional arguments can be left out from the end, or passed as `null`.
+```javascript
+var headers = { 'X-Api-Key': 'abc' };
+cordova.plugins.RESTful.post(null, null, url, body, timeout, 'text/plain', 'Bearer ' + token, headers, (resp) => {
+        console.log('Success send post');
+    }, (err) => {
         console.error(err)
     });
 ```

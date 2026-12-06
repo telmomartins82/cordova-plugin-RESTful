@@ -1,15 +1,43 @@
 var exec = require('cordova/exec');
 
-exports.get = function(arg0, arg1, arg2, success, error) {
-    exec(success, error, "RESTful", "get", [arg0, arg1, arg2]);
+// Splits the call arguments into the required ones, the optional ones (which can
+// be left out from the end) and the success/error callbacks (the first function).
+function splitArgs(args, required, optional) {
+    var a = Array.prototype.slice.call(args);
+    var i = required;
+    var opts = [];
+    while (i < a.length && typeof a[i] !== 'function' && opts.length < optional) {
+        opts.push(a[i] == null ? null : a[i]);
+        i++;
+    }
+    while (opts.length < optional) {
+        opts.push(null);
+    }
+    return { fixed: a.slice(0, required), opts: opts, success: a[i], error: a[i + 1] };
+}
+
+// authorization (optional): value of the Authorization header, e.g. "Bearer xyz".
+//   When given, it is used instead of basic auth with user/pass.
+// headers (optional): object { "Header-Name": "value", ... }
+// get(user, pass, url, [authorization], [headers], success, error)
+exports.get = function(user, pass, url /*, authorization, headers, success, error */) {
+    var p = splitArgs(arguments, 3, 2);
+    exec(p.success, p.error, "RESTful", "get", p.fixed.concat(p.opts));
 };
 
 exports.getSimple = function(arg0, success, error) {
     exec(success, error, "RESTful", "getSimple", [arg0]);
 };
 
-exports.post = function(arg0, arg1, arg2, arg3, arg4, success, error) {
-    exec(success, error, "RESTful", "post", [arg0, arg1, arg2, arg3, arg4]);
+// body: text, sent as is
+// contentType (optional): Content-Type of the body (default "application/json")
+// authorization (optional): value of the Authorization header, e.g. "Bearer xyz".
+//   When given, it is used instead of basic auth with user/pass.
+// headers (optional): object { "Header-Name": "value", ... }
+// post(user, pass, url, body, timeout, [contentType], [authorization], [headers], success, error)
+exports.post = function(user, pass, url, body, timeout /*, contentType, authorization, headers, success, error */) {
+    var p = splitArgs(arguments, 5, 3);
+    exec(p.success, p.error, "RESTful", "post", p.fixed.concat(p.opts));
 };
 
 exports.checkAdmin = function(arg0, arg1, arg2, success, error) {

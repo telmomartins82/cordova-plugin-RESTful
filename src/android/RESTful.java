@@ -49,7 +49,9 @@ public class RESTful extends CordovaPlugin {
             String user = args.getString(0);
             String pass = args.getString(1);
             String url = args.getString(2);
-            this.get(user, pass, url, callbackContext);
+            String authorization = optString(args, 3);
+            JSONObject headers = args.optJSONObject(4);
+            this.get(user, pass, url, authorization, headers, callbackContext);
             return true;
         } else if (action.equals("getSimple")) {
             String url = args.getString(0);
@@ -59,9 +61,12 @@ public class RESTful extends CordovaPlugin {
             String user = args.getString(0);
             String pass = args.getString(1);
             String url  = args.getString(2);
-            String body = args.getString(3);
+            String body = args.isNull(3) ? "" : args.getString(3);
             int timeout = args.getInt(4);
-            this.post(user, pass, url, body, timeout, callbackContext);
+            String contentType = optString(args, 5);
+            String authorization = optString(args, 6);
+            JSONObject headers = args.optJSONObject(7);
+            this.post(user, pass, url, body, timeout, contentType, authorization, headers, callbackContext);
             return true;
         }else if (action.equals("checkAdmin")) {
             String user = args.getString(0);
@@ -83,11 +88,76 @@ public class RESTful extends CordovaPlugin {
         return false;
     }
 
-    private void get(String user, String pass, String url, final CallbackContext callbackContext) {
+    private static final String AUTHORIZATION = "Authorization";
+
+    /** Returns the string at index, or null when it is missing, null or empty. */
+    private static String optString(JSONArray args, int index) {
+        if (args.isNull(index)) {
+            return null;
+        }
+        String value = args.optString(index, null);
+        return (value == null || value.length() == 0) ? null : value;
+    }
+
+    /**
+     * Builds the request headers from a JS object { "Header-Name": "value", ... }.
+     * If authorization is given, it is sent as the Authorization header (it wins over
+     * one in the headers object). If skipContentType is true, Content-Type is left
+     * out (on POST it is passed separately, with the body).
+     */
+    private Header[] buildHeaders(JSONObject headers, String authorization, boolean skipContentType) {
+        java.util.List<Header> list = new java.util.ArrayList<Header>();
+        if (headers != null) {
+            java.util.Iterator<String> keys = headers.keys();
+            while (keys.hasNext()) {
+                String name = keys.next();
+                if (skipContentType && HTTP.CONTENT_TYPE.equalsIgnoreCase(name)) {
+                    continue;
+                }
+                if (authorization != null && AUTHORIZATION.equalsIgnoreCase(name)) {
+                    continue;
+                }
+                list.add(new BasicHeader(name, headers.optString(name, "")));
+            }
+        }
+        if (authorization != null) {
+            list.add(new BasicHeader(AUTHORIZATION, authorization));
+        }
+        return list.isEmpty() ? null : list.toArray(new Header[list.size()]);
+    }
+
+    /**
+     * Basic auth with user/pass, unless an explicit Authorization is given:
+     * then the stored credentials are cleared so they don't compete with it
+     * (the client is shared between calls).
+     */
+    private void applyAuth(String user, String pass, String authorization) {
+        if (authorization != null) {
+            client.clearCredentialsProvider();
+        } else {
+            client.setBasicAuth(user, pass);
+        }
+    }
+
+    /** Returns the Content-Type given in the headers, or the default value. */
+    private String contentTypeFrom(JSONObject headers, String defaultValue) {
+        if (headers != null) {
+            java.util.Iterator<String> keys = headers.keys();
+            while (keys.hasNext()) {
+                String name = keys.next();
+                if (HTTP.CONTENT_TYPE.equalsIgnoreCase(name)) {
+                    return headers.optString(name, defaultValue);
+                }
+            }
+        }
+        return defaultValue;
+    }
+
+    private void get(String user, String pass, String url, String authorization, JSONObject headers, final CallbackContext callbackContext) {
         if (user != null && user.length() > 0 || pass != null && pass.length() > 0 || url != null && url.length() > 0) {
 
-            client.setBasicAuth(user, pass);
-            client.get(url, null, new JsonHttpResponseHandler() {
+            applyAuth(user, pass, authorization);
+            client.get(this.cordova.getActivity().getApplicationContext(), url, buildHeaders(headers, authorization, false), null, new JsonHttpResponseHandler() {
 
                 @Override
                 public void onStart() {
@@ -164,36 +234,30 @@ public class RESTful extends CordovaPlugin {
         }
     }// get
 
-    private void post(String user, String pass, String url, String body, int timeout, final CallbackContext callbackContext) {
+    private void post(String user, String pass, String url, String body, int timeout, String contentType, String authorization, JSONObject headers, final CallbackContext callbackContext) {
 
         if (user != null && user.length() > 0 || pass != null && pass.length() > 0 || url != null && url.length() > 0 || body != null && body.length() > 0) {
 
-            client.setBasicAuth(user, pass);
+            applyAuth(user, pass, authorization);
             client.setTimeout(timeout);
-            final String urlMsg = url;  
+            final String urlMsg = url;
 
-            String jsonString   = body;
-            JSONArray jsonArray = null;
-
+            // The body comes from JS as text and is sent exactly as received
+            // (it used to be parsed as a JSONArray, which failed for any other body).
+            ByteArrayEntity entity;
             try {
-                jsonArray = new JSONArray(jsonString);
-            } catch (JSONException e) {
-                e.printStackTrace();
-            }
-
-            JSONObject json         = null;
-            ByteArrayEntity entity  = null;
-            try {
-
-                entity = new ByteArrayEntity(jsonArray.toString().getBytes("UTF-8"));
-                entity.setContentType(new BasicHeader(HTTP.CONTENT_TYPE, "application/json"));
-
+                entity = new ByteArrayEntity((body != null ? body : "").getBytes("UTF-8"));
             } catch (UnsupportedEncodingException e) {
-                e.printStackTrace();
+                callbackContext.error("Post, could not encode body as UTF-8: " + e.getMessage());
+                return;
             }
 
-            entity.setContentType(new BasicHeader(HTTP.CONTENT_TYPE, "application/json"));
-            client.post(this.cordova.getActivity().getApplicationContext(), url, entity, "application/json", new AsyncHttpResponseHandler() {
+            // Content-Type of the body: contentType input > Content-Type in headers > application/json
+            if (contentType == null) {
+                contentType = contentTypeFrom(headers, "application/json");
+            }
+            entity.setContentType(new BasicHeader(HTTP.CONTENT_TYPE, contentType));
+            client.post(this.cordova.getActivity().getApplicationContext(), url, buildHeaders(headers, authorization, true), entity, contentType, new AsyncHttpResponseHandler() {
 
                 @Override
                 public void onStart() {
