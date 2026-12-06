@@ -25,6 +25,9 @@ npm install cordova-plugin-restful
 # How to use
 Every call ends in exactly one call to the success or the error callback, also when there is no network,
 the host can't be reached or the request times out (status code `0` in the error message).
+Requests are not retried automatically.
+
+The timeout (default 10 seconds) is used both to connect and while waiting for data; values under 1000 ms also use 10 seconds.
 ## Get
 ### Basic authenticaton (User & Password)
 ```javascript

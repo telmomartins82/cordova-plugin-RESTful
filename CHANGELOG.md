@@ -8,6 +8,7 @@
 - Fix crash on empty responses (e.g. 204) in all methods
 - Fix get never calling back when the response is not JSON or the error body is a JSON array
 - Timeout is now per request (it used to leak from post into later calls); default 10 seconds
+- No automatic retries anymore (it was up to 5): failures go straight to the error callback and a post is never sent twice
 - Credentials no longer leak between calls (basic auth is only sent when user or pass is given)
 - isReachable runs in the background with a 10 seconds timeout
 - Fix post: body is sent as text, as received (it was parsed as a JSON array, which failed for any other body)

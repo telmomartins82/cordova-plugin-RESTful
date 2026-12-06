@@ -102,7 +102,12 @@ public class RESTful extends CordovaPlugin {
      */
     private static AsyncHttpClient newClient(int timeout, String user, String pass, String authorization) {
         AsyncHttpClient client = new AsyncHttpClient();
+        // Connect and response timeouts (the library uses 10 seconds for values under 1000).
         client.setTimeout(timeout > 0 ? timeout : DEFAULT_TIMEOUT);
+        // No automatic retries (the library retries up to 5 times by default): a failure goes
+        // straight to the error callback, the timeout is close to the maximum wait, and a POST
+        // is never sent twice.
+        client.setMaxRetriesAndTimeout(0, 0);
         if (authorization == null && (user != null || pass != null)) {
             client.setBasicAuth(user != null ? user : "", pass != null ? pass : "");
         }
