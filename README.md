@@ -35,14 +35,15 @@ cordova.plugins.RESTful.get(user, pass, url, (resp) => {
         console.error(err)
     });
 ```
-### With Authorization and headers (optional)
-`get(user, pass, url, [authorization], [headers], success, error)`
+### With Authorization, headers and timeout (optional)
+`get(user, pass, url, [authorization], [headers], [timeout], success, error)`
 
-`authorization` is the value of the `Authorization` header (e.g. `'Bearer xyz'`); when given, it is used instead of basic auth with user/pass.
-Optional arguments can be left out from the end, or passed as `null`.
+* `authorization`: value of the `Authorization` header (e.g. `'Bearer xyz'`); when given, it is used instead of basic auth with user/pass.
+* `timeout`: in milliseconds; left out, `0` or `null` uses the default of 10 seconds.
+* Optional arguments can be left out from the end, or passed as `null`.
 ```javascript
 var headers = { 'Accept': 'application/json', 'X-Api-Key': 'abc' };
-cordova.plugins.RESTful.get(null, null, url, 'Bearer ' + token, headers, (resp) => {
+cordova.plugins.RESTful.get(null, null, url, 'Bearer ' + token, headers, 15000, (resp) => {
         console.log('Success call get');
     }, (err) => {
         console.error(err)
@@ -68,7 +69,7 @@ cordova.plugins.RESTful.post(user, pass, url, body, timeout, (resp) => {
     });
 ```
 `body` is a string and is sent exactly as given (e.g. `JSON.stringify(obj)`).
-`timeout` is in milliseconds; `0` or `null` uses the default of 30 seconds (the other methods always use 30 seconds).
+`timeout` is in milliseconds; left out, `0` or `null` uses the default of 10 seconds.
 No `Content-Type` is sent unless you give one (see below); for JSON, pass `'application/json'`.
 
 ### With Content-Type, Authorization and headers (optional)

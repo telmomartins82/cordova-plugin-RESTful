@@ -34,7 +34,7 @@ import java.util.List;
 public class RESTful extends CordovaPlugin {
 
     /** Timeout used when none is given, in milliseconds. */
-    private static final int DEFAULT_TIMEOUT = 30000;
+    private static final int DEFAULT_TIMEOUT = 10000;
 
     private static final String AUTHORIZATION = "Authorization";
     private static final Charset UTF8 = Charset.forName("UTF-8");
@@ -47,7 +47,8 @@ public class RESTful extends CordovaPlugin {
             String url = optString(args, 2);
             String authorization = optString(args, 3);
             JSONObject headers = args.optJSONObject(4);
-            this.get(user, pass, url, authorization, headers, callbackContext);
+            int timeout = args.optInt(5, 0);
+            this.get(user, pass, url, authorization, headers, timeout, callbackContext);
             return true;
         } else if (action.equals("getSimple")) {
             String url = optString(args, 0);
@@ -217,13 +218,13 @@ public class RESTful extends CordovaPlugin {
 
     // ----------------------------------------------------------------- requests
 
-    private void get(String user, String pass, final String url, String authorization, JSONObject headers, final CallbackContext callbackContext) {
+    private void get(String user, String pass, final String url, String authorization, JSONObject headers, int timeout, final CallbackContext callbackContext) {
         if (url == null) {
             callbackContext.error("Get, needs 3 arguments : user: String, pass: String, url: String.");
             return;
         }
         try {
-            AsyncHttpClient client = newClient(DEFAULT_TIMEOUT, user, pass, authorization);
+            AsyncHttpClient client = newClient(timeout, user, pass, authorization);
             // useRFC5179CompatibilityMode = false: a text (non JSON) response goes to
             // onSuccess(String) instead of onFailure.
             client.get(this.cordova.getActivity().getApplicationContext(), url, buildHeaders(headers, authorization, false), null, new JsonHttpResponseHandler(false) {

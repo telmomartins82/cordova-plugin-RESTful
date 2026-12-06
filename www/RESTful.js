@@ -19,9 +19,10 @@ function splitArgs(args, required, optional) {
 // authorization (optional): value of the Authorization header, e.g. "Bearer xyz".
 //   When given, it is used instead of basic auth with user/pass.
 // headers (optional): object { "Header-Name": "value", ... }
-// get(user, pass, url, [authorization], [headers], success, error)
-exports.get = function(user, pass, url /*, authorization, headers, success, error */) {
-    var p = splitArgs(arguments, 3, 2);
+// timeout (optional): in milliseconds; left out, 0 or null uses the default (10 seconds)
+// get(user, pass, url, [authorization], [headers], [timeout], success, error)
+exports.get = function(user, pass, url /*, authorization, headers, timeout, success, error */) {
+    var p = splitArgs(arguments, 3, 3);
     exec(p.success, p.error, "RESTful", "get", p.fixed.concat(p.opts));
 };
 
@@ -30,7 +31,7 @@ exports.getSimple = function(arg0, success, error) {
 };
 
 // body: text, sent as is
-// timeout: in milliseconds; 0 or null uses the default (30 seconds)
+// timeout: in milliseconds; 0 or null uses the default (10 seconds)
 // contentType (optional): Content-Type of the body. Left out, null or empty:
 //   no Content-Type header (unless one is given in headers)
 // authorization (optional): value of the Authorization header, e.g. "Bearer xyz".
