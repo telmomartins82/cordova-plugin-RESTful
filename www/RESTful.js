@@ -30,7 +30,8 @@ exports.getSimple = function(arg0, success, error) {
 };
 
 // body: text, sent as is
-// contentType (optional): Content-Type of the body (default "application/json")
+// contentType (optional): Content-Type of the body. Left out, null or empty:
+//   no Content-Type header (unless one is given in headers)
 // authorization (optional): value of the Authorization header, e.g. "Bearer xyz".
 //   When given, it is used instead of basic auth with user/pass.
 // headers (optional): object { "Header-Name": "value", ... }

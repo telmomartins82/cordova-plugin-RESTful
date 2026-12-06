@@ -66,11 +66,12 @@ cordova.plugins.RESTful.post(user, pass, url, body, timeout, (resp) => {
     });
 ```
 `body` is a string and is sent exactly as given (e.g. `JSON.stringify(obj)`).
+No `Content-Type` is sent unless you give one (see below); for JSON, pass `'application/json'`.
 
 ### With Content-Type, Authorization and headers (optional)
 `post(user, pass, url, body, timeout, [contentType], [authorization], [headers], success, error)`
 
-* `contentType`: Content-Type of the body. If left out, the `Content-Type` in `headers` is used, else `application/json`.
+* `contentType`: Content-Type of the body. If left out, `null` or empty, the `Content-Type` in `headers` is used; if there is none, no `Content-Type` header is sent.
 * `authorization`: value of the `Authorization` header (e.g. `'Bearer xyz'`); when given, it is used instead of basic auth with user/pass.
 * Optional arguments can be left out from the end, or passed as `null`.
 ```javascript

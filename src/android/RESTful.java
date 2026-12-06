@@ -63,7 +63,7 @@ public class RESTful extends CordovaPlugin {
             String url  = args.getString(2);
             String body = args.isNull(3) ? "" : args.getString(3);
             int timeout = args.getInt(4);
-            String contentType = optString(args, 5);
+            String contentType = optString(args, 5); // null when not passed or empty
             String authorization = optString(args, 6);
             JSONObject headers = args.optJSONObject(7);
             this.post(user, pass, url, body, timeout, contentType, authorization, headers, callbackContext);
@@ -146,7 +146,8 @@ public class RESTful extends CordovaPlugin {
             while (keys.hasNext()) {
                 String name = keys.next();
                 if (HTTP.CONTENT_TYPE.equalsIgnoreCase(name)) {
-                    return headers.optString(name, defaultValue);
+                    String value = headers.optString(name, "");
+                    return value.length() > 0 ? value : defaultValue;
                 }
             }
         }
@@ -252,11 +253,14 @@ public class RESTful extends CordovaPlugin {
                 return;
             }
 
-            // Content-Type of the body: contentType input > Content-Type in headers > application/json
+            // Content-Type of the body: contentType input > Content-Type in headers > none.
             if (contentType == null) {
-                contentType = contentTypeFrom(headers, "application/json");
+                contentType = contentTypeFrom(headers, null);
             }
-            entity.setContentType(new BasicHeader(HTTP.CONTENT_TYPE, contentType));
+            // With contentType null, neither the entity nor the client add a Content-Type header.
+            if (contentType != null) {
+                entity.setContentType(new BasicHeader(HTTP.CONTENT_TYPE, contentType));
+            }
             client.post(this.cordova.getActivity().getApplicationContext(), url, buildHeaders(headers, authorization, true), entity, contentType, new AsyncHttpResponseHandler() {
 
                 @Override
